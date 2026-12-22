@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>تسجيل زيارات الصناعية الثانية — لؤلؤة الأثاث</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --card: #162033;
+      --card-2: #1c2942;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-2: #d97706;
+      --ok: #10b981;
+      --warn: #f97316;
+      --err: #ef4444;
+      --z1: #38bdf8;
+      --z2: #22c55e;
+      --z3: #f59e0b;
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: "Cairo", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #172554 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100dvh;
+      padding-bottom: 32px;
+    }
+
+    .container { max-width: 680px; margin: 0 auto; padding: 14px; }
+
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: rgba(17, 24, 39, 0.9); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px 14px; position: sticky; top: 10px; z-index: 900;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    }
+    .brand h1 { margin: 0; font-size: 15px; font-weight: 800; }
+    .brand p { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+
+    .status-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+      border-radius: 999px; font-size: 11px; font-weight: 700;
+      border: 1px solid var(--border); background: var(--card);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+    .dot.offline { background: var(--err); }
+    .pill.queue-btn { cursor: pointer; color: var(--accent); border-color: rgba(245, 158, 11, 0.35); }
+
+    .card {
+      background: rgba(22, 32, 51, 0.92); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px; margin-top: 12px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+    }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .card-title { margin: 0; font-size: 14px; font-weight: 800; }
+
+    .zone-switcher { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+    .zone-btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      border-radius: 12px; padding: 8px 6px; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .zone-btn.active[data-zone="القطاع 1"] { border-color: var(--z1); box-shadow: 0 0 0 1px var(--z1) inset; color: #bae6fd; }
+    .zone-btn.active[data-zone="القطاع 2"] { border-color: var(--z2); box-shadow: 0 0 0 1px var(--z2) inset; color: #bbf7d0; }
+    .zone-btn.active[data-zone="القطاع 3"] { border-color: var(--z3); box-shadow: 0 0 0 1px var(--z3) inset; color: #fde68a; }
+
+    .map-wrap { position: relative; height: 245px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: #0d1628; }
+    #map { width: 100%; height: 100%; }
+    .svg-fallback { width: 100%; height: 100%; display: none; }
+    .map-wrap.fallback #map { display: none; }
+    .map-wrap.fallback .svg-fallback { display: block; }
+    .map-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 520px) { .grid-2 { grid-template-columns: 1fr; } }
+    .field { margin-bottom: 10px; }
+    label { display: block; font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 5px; }
+    input, select, textarea {
+      width: 100%; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      border-radius: 12px; padding: 11px 12px; font-family: inherit; font-size: 14px; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    textarea { min-height: 76px; resize: vertical; }
+
+    .gps-box { display: flex; gap: 8px; align-items: center; }
+    .gps-box input { flex: 1; font-size: 12px; direction: ltr; text-align: left; }
+
+    .camera-box {
+      border: 1.5px dashed rgba(245, 158, 11, 0.45); border-radius: 14px;
+      padding: 12px; background: rgba(15, 23, 42, 0.65); text-align: center;
+    }
+    .camera-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    .preview-img { margin-top: 10px; width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; display: none; border: 1px solid var(--border); }
+    .preview-meta { margin-top: 6px; font-size: 11px; color: var(--muted); }
+
+    .btn {
+      border: none; border-radius: 12px; padding: 11px 14px; font-family: inherit; font-size: 13px; font-weight: 800;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { width: 100%; padding: 14px; font-size: 15px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #0b1120; }
+    .btn-secondary { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
+    .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 6px 10px; font-size: 11px; }
+    .actions-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(120px);
+      background: #0f172a; color: var(--text); border: 1px solid var(--border); padding: 11px 16px;
+      border-radius: 12px; font-size: 13px; font-weight: 700; z-index: 2000; transition: transform 0.25s ease;
+      max-width: 92vw; text-align: center;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+    .toast.ok { border-color: var(--ok); }
+    .toast.err { border-color: var(--err); }
+
+    .recent-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 9px 11px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border);
+      margin-top: 8px; font-size: 12px;
+    }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; white-space: nowrap; }
+    .badge.synced { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+    .badge.pending { background: rgba(249, 115, 22, 0.18); color: #fdba74; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>تسجيل زيارات الصناعية الثانية</h1>
+        <p>لؤلؤة الأثاث • شاشة المندوب الميدانية</p>
+      </div>
+      <div class="status-pills">
+        <span class="pill" id="netPill">
+          <span class="dot" id="netDot"></span>
+          <span id="netText">متصل</span>
+        </span>
+        <button class="pill queue-btn" type="button" id="syncBtn">مزامنة (<span id="pendingCount">0</span>)</button>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">1. خريطة قطاعك في المدينة الصناعية الثانية</h2>
+        <button class="btn btn-ghost" type="button" id="locateBtn">موقعي الآن</button>
+      </div>
+
+      <div class="zone-switcher" role="tablist">
+        <button class="zone-btn active" type="button" data-zone="القطاع 1">القطاع 1 (شمال/البوابات)</button>
+        <button class="zone-btn" type="button" data-zone="القطاع 2">القطاع 2 (القلب الأوسط)</button>
+        <button class="zone-btn" type="button" data-zone="القطاع 3">القطاع 3 (جنوب/شرق)</button>
+      </div>
+
+      <div class="map-wrap" id="mapWrap">
+        <div id="map"></div>
+        <svg class="svg-fallback" viewBox="0 0 600 260" aria-label="مخطط القطاعات">
+          <rect width="600" height="260" fill="#0d1628" />
+          <polygon points="30,25 570,25 540,95 55,95" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2" />
+          <polygon points="55,102 540,102 520,175 75,175" fill="rgba(34,197,94,0.22)" stroke="#22c55e" stroke-width="2" />
+          <polygon points="75,182 520,182 560,240 40,240" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" stroke-width="2" />
+          <text x="300" y="65" fill="#e0f2fe" font-size="16" font-weight="bold" text-anchor="middle">القطاع 1 — الواجهة الشمالية ومحور طريق الخرج</text>
+          <text x="300" y="144" fill="#dcfce7" font-size="16" font-weight="bold" text-anchor="middle">القطاع 2 — القلب الصناعي الأوسط</text>
+          <text x="300" y="218" fill="#fef3c7" font-size="16" font-weight="bold" text-anchor="middle">القطاع 3 — الامتداد الجنوبي والشرقي</text>
+        </svg>
+      </div>
+
+      <div class="map-footer">
+        <span id="zoneHint">الحدود التقريبية للقطاع 1 — التزم بتسجيل المنشآت داخل نطاقك.</span>
+        <span id="todayCount">زيارات اليوم: 0</span>
+      </div>
+    </section>
+
+    <form class="card" id="visitForm">
+      <div class="card-head">
+        <h2 class="card-title">2. تسجيل زيارة جديدة</h2>
+        <button class="btn btn-ghost" type="button" id="resetBtn">تفريغ</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="repName">اسم المندوب *</label>
+          <input id="repName" name="repName" type="text" placeholder="مثال: محمود" required />
+        </div>
+        <div class="field">
+          <label for="zoneSelect">القطاع / المنطقة *</label>
+          <select id="zoneSelect" name="zone" required>
+            <option value="القطاع 1">القطاع 1</option>
+            <option value="القطاع 2">القطاع 2</option>
+            <option value="القطاع 3">القطاع 3</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="company">اسم الشركة / المصنع *</label>
+          <input id="company" name="company" type="text" placeholder="مثال: مصنع الأفق للبلاستيك" required />
+        </div>
+        <div class="field">
+          <label for="activity">النشاط *</label>
+          <input id="activity" name="activity" type="text" placeholder="صناعي / مقاولات / لوجستي..." required />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="contactName">اسم المسؤول</label>
+          <input id="contactName" name="contactName" type="text" placeholder="مدير المشتريات / الإدارة" />
+        </div>
+        <div class="field">
+          <label for="phone">رقم الجوال</label>
+          <input id="phone" name="phone" type="tel" inputmode="tel" placeholder="05xxxxxxxx" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="status">حالة الاهتمام *</label>
+        <select id="status" name="status" required>
+          <option value="مهتم جداً - طلب تسعير">مهتم جداً - طلب تسعير</option>
+          <option value="مهتم - متابعة أسبوعية">مهتم - متابعة أسبوعية</option>
+          <option value="يحتاج زيارة ثانية">يحتاج زيارة ثانية</option>
+          <option value="غير مهتم حالياً">غير مهتم حالياً</option>
+          <option value="مغلق / تعذر الدخول">مغلق / تعذر الدخول</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="gpsInput">إحداثيات GPS / رابط الخريطة</label>
+        <div class="gps-box">
+          <input id="gpsInput" name="gps" type="text" readonly placeholder="اضغط التقاط GPS..." />
+          <button class="btn btn-secondary" type="button" id="gpsBtn">التقاط GPS</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>صورة الشركة أو المصنع (كاميرا مباشرة)</label>
+        <div class="camera-box">
+          <input id="photoInput" type="file" accept="image/*" capture="environment" hidden />
+          <div class="camera-actions">
+            <button class="btn btn-secondary" type="button" id="openCamBtn">تصوير المصنع / الشركة</button>
+            <button class="btn btn-ghost" type="button" id="clearPhotoBtn">إزالة الصورة</button>
+          </div>
+          <img id="photoPreview" class="preview-img" alt="معاينة صورة المنشأة" />
+          <div class="preview-meta" id="photoMeta">يتم ضغط الصورة تلقائياً قبل الإرسال لتسريع الرفع.</div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="notes">ملاحظات الزيارة</label>
+        <textarea id="notes" name="notes" placeholder="مثال: عدد المكاتب المطلوبة، موعد الاجتماع، اسم البوابة..."></textarea>
+      </div>
+
+      <button class="btn btn-primary" type="submit" id="submitBtn">حفظ وإرسال إلى شيت جوجل</button>
+
+      <div class="actions-row">
+        <button class="btn btn-secondary" type="button" id="waBtn">مشاركة ملخص واتساب</button>
+        <button class="btn btn-secondary" type="button" id="csvBtn">تصدير CSV لليوم</button>
+      </div>
+    </form>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">3. سجل الزيارات على هذا الجهاز</h2>
+        <span id="totalStored" style="font-size:12px;color:var(--muted);">0 زيارة</span>
+      </div>
+      <div id="recentList"></div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const WEBHOOK_URL = "https://script.google.com/macros/s/AKfycby18FMQB6tnnQ94xEmEznGHiGfGakjTnbX-4g82ZcrZ-B6JjVUliWy3pkZLz9Knw70AGQ/exec";
+
+    const STORAGE_KEYS = {
+      visits: "loloat_ind2_visits_v1",
+      rep: "loloat_ind2_rep_v1",
+      zone: "loloat_ind2_zone_v1"
+    };
+
+    const ZONE_POLYGONS = {
+      "القطاع 1": {
+        color: "#38bdf8",
+        hint: "القطاع 1: الواجهة الشمالية والبوابات القريبة من محور طريق الخرج.",
+        coords: [[24.578, 46.815], [24.581, 46.855], [24.563, 46.858], [24.561, 46.818]]
+      },
+      "القطاع 2": {
+        color: "#22c55e",
+        hint: "القطاع 2: القلب الصناعي الأوسط — المصانع المتوسطة والورش.",
+        coords: [[24.561, 46.818], [24.563, 46.858], [24.544, 46.856], [24.542, 46.816]]
+      },
+      "القطاع 3": {
+        color: "#f59e0b",
+        hint: "القطاع 3: الامتداد الجنوبي والشرقي — المنشآت والمستودعات الكبرى.",
+        coords: [[24.542, 46.816], [24.544, 46.856], [24.524, 46.850], [24.525, 46.812]]
+      }
+    };
+
+    let state = {
+      visits: JSON.parse(localStorage.getItem(STORAGE_KEYS.visits) || "[]"),
+      rep: localStorage.getItem(STORAGE_KEYS.rep) || "",
+      zone: localStorage.getItem(STORAGE_KEYS.zone) || "القطاع 1",
+      lat: null,
+      lng: null,
+      photoBase64: ""
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    function showToast(msg, type = "ok") {
+      const t = el("toast");
+      t.textContent = msg;
+      t.className = `toast show ${type}`;
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => { t.className = "toast"; }, 3000);
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEYS.visits, JSON.stringify(state.visits));
+      localStorage.setItem(STORAGE_KEYS.rep, state.rep);
+      localStorage.setItem(STORAGE_KEYS.zone, state.zone);
+    }
+
+    let map, userMarker, zoneLayers = {};
+    function initMap() {
+      if (typeof L === "undefined") { el("mapWrap").classList.add("fallback"); return; }
+      try {
+        map = L.map("map", { zoomControl: true }).setView([24.554, 46.836], 12);
+        const tiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OSM" });
+        tiles.on("tileerror", () => { if (!tiles._errored) { tiles._errored = true; el("mapWrap").classList.add("fallback"); } });
+        tiles.addTo(map);
+        Object.entries(ZONE_POLYGONS).forEach(([name, cfg]) => {
+          const poly = L.polygon(cfg.coords, {
+            color: cfg.color, weight: name === state.zone ? 3.5 : 1.5, fillOpacity: name === state.zone ? 0.28 : 0.08
+          }).addTo(map).bindTooltip(name);
+          zoneLayers[name] = poly;
+        });
+      } catch { el("mapWrap").classList.add("fallback"); }
+    }
+
+    function setZone(zoneName) {
+      state.zone = zoneName;
+      el("zoneSelect").value = zoneName;
+      el("zoneHint").textContent = ZONE_POLYGONS[zoneName]?.hint || "";
+      document.querySelectorAll(".zone-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.zone === zoneName));
+      Object.entries(zoneLayers).forEach(([name, poly]) => {
+        poly.setStyle({ weight: name === zoneName ? 3.5 : 1.5, fillOpacity: name === zoneName ? 0.28 : 0.08 });
+      });
+      saveState();
+    }
+
+    function captureGPS(silent = false) {
+      if (!navigator.geolocation) { if (!silent) showToast("الجهاز لا يدعم GPS", "err"); return; }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          state.lat = pos.coords.latitude.toFixed(6);
+          state.lng = pos.coords.longitude.toFixed(6);
+          el("gpsInput").value = `${state.lat}, ${state.lng}`;
+          if (map && typeof L !== "undefined") {
+            const latlng = [Number(state.lat), Number(state.lng)];
+            if (!userMarker) userMarker = L.circleMarker(latlng, { radius: 8, color: "#fff", fillColor: "#ef4444", fillOpacity: 1 }).addTo(map);
+            else userMarker.setLatLng(latlng);
+            map.panTo(latlng);
+          }
+          if (!silent) showToast("تم التقاط الإحداثيات");
+        },
+        () => { if (!silent) showToast("تعذر التقاط GPS — تأكد من تفعيل الموقع", "err"); },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+
+    function compressImage(file, maxWidth = 1024, quality = 0.72) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxWidth / img.width);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve({ dataUrl: canvas.toDataURL("image/jpeg", quality), width: canvas.width, height: canvas.height });
+          };
+          img.onerror = reject;
+          img.src = ev.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function sendToSheet(visit) {
+      try {
+        await fetch(WEBHOOK_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(visit)
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    async function syncPending() {
+      const pending = state.visits.filter((v) => !v.synced);
+      if (!pending.length) { showToast("لا توجد زيارات مؤجلة"); return; }
+      if (!navigator.onLine) { showToast("لا يوجد اتصال إنترنت حالياً", "err"); return; }
+      let sent = 0;
+      for (const v of pending) {
+        if (await sendToSheet(v)) { v.synced = true; sent++; }
+      }
+      saveState();
+      renderVisits();
+      showToast(`تمت مزامنة ${sent} زيارة`);
+    }
+
+    function renderVisits() {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayVisits = state.visits.filter((v) => (v.createdAt || "").startsWith(todayStr));
+      const pendingCount = state.visits.filter((v) => !v.synced).length;
+      el("todayCount").textContent = `زيارات اليوم: ${todayVisits.length}`;
+      el("pendingCount").textContent = pendingCount;
+      el("totalStored").textContent = `${state.visits.length} زيارة`;
+
+      const list = el("recentList");
+      if (!state.visits.length) { list.innerHTML = `<div style="color:var(--muted);font-size:12px;">لم يتم تسجيل زيارات بعد.</div>`; return; }
+      list.innerHTML = state.visits.slice(0, 8).map((v) => `
+        <div class="recent-item">
+          <div>
+            <strong>${escapeHtml(v.company)}</strong>
+            <div style="color:var(--muted);font-size:11px;">${escapeHtml(v.zone)} • ${escapeHtml(v.status)}</div>
+          </div>
+          <span class="badge ${v.synced ? "synced" : "pending"}">${v.synced ? "مُرسل" : "مؤجل"}</span>
+        </div>
+      `).join("");
+    }
+
+    function escapeHtml(s = "") {
+      return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    function updateNetPill() {
+      const online = navigator.onLine;
+      el("netDot").classList.toggle("offline", !online);
+      el("netText").textContent = online ? "متصل" : "أوفلاين";
+    }
+
+    document.querySelectorAll(".zone-btn").forEach((btn) => btn.addEventListener("click", () => setZone(btn.dataset.zone)));
+    el("zoneSelect").addEventListener("change", (e) => setZone(e.target.value));
+    el("locateBtn").addEventListener("click", () => captureGPS(false));
+    el("gpsBtn").addEventListener("click", () => captureGPS(false));
+    el("syncBtn").addEventListener("click", syncPending);
+    el("openCamBtn").addEventListener("click", () => el("photoInput").click());
+    el("clearPhotoBtn").addEventListener("click", () => {
+      state.photoBase64 = ""; el("photoInput").value = ""; el("photoPreview").style.display = "none";
+      el("photoMeta").textContent = "يتم ضغط الصورة تلقائياً قبل الإرسال لتسريع الرفع.";
+    });
+
+    el("photoInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const compressed = await compressImage(file, 1024, 0.72);
+        state.photoBase64 = compressed.dataUrl;
+        el("photoPreview").src = compressed.dataUrl;
+        el("photoPreview").style.display = "block";
+        const kb = Math.round((compressed.dataUrl.length * 3) / 4 / 1024);
+        el("photoMeta").textContent = `تم الضغط (${compressed.width}×${compressed.height}px • ~${kb} KB)`;
+      } catch { showToast("تعذر معالجة الصورة", "err"); }
+    });
+
+    el("resetBtn").addEventListener("click", () => {
+      ["company", "activity", "contactName", "phone", "notes", "gpsInput"].forEach((id) => (el(id).value = ""));
+      state.lat = null; state.lng = null; el("clearPhotoBtn").click();
+    });
+
+    el("visitForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const repName = el("repName").value.trim();
+      state.rep = repName;
+      const visit = {
+        id: "v_" + Date.now(),
+        createdAt: new Date().toISOString(),
+        repName,
+        zone: el("zoneSelect").value,
+        company: el("company").value.trim(),
+        activity: el("activity").value.trim(),
+        contactName: el("contactName").value.trim(),
+        phone: el("phone").value.trim(),
+        status: el("status").value,
+        notes: el("notes").value.trim(),
+        lat: state.lat,
+        lng: state.lng,
+        gps: el("gpsInput").value.trim(),
+        photoBase64: state.photoBase64,
+        synced: false
+      };
+
+      const ok = await sendToSheet(visit);
+      visit.synced = ok;
+      showToast(ok ? "تم إرسال الزيارة إلى شيت جوجل" : "حُفظت محلياً — ستُرسل عند عودة النت", ok ? "ok" : "err");
+
+      state.visits.unshift({ ...visit, photoBase64: ok ? "" : visit.photoBase64 });
+      saveState();
+      renderVisits();
+      el("resetBtn").click();
+    });
+
+    el("csvBtn").addEventListener("click", () => {
+      const headers = ["التاريخ", "المندوب", "القطاع", "الشركة", "النشاط", "المسؤول", "الجوال", "الحالة", "GPS", "الملاحظات"];
+      const rows = state.visits.map((v) => [v.createdAt, v.repName, v.zone, v.company, v.activity, v.contactName, v.phone, v.status, v.gps, v.notes]);
+      const csv = "\uFEFF" + [headers, ...rows].map((r) => r.map((c) => `"${String(c || "").replace(/"/g, '""')}"`).join(",")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+      a.download = `visits_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    });
+
+    el("waBtn").addEventListener("click", () => {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const list = state.visits.filter((v) => (v.createdAt || "").startsWith(todayStr));
+      const lines = [
+        `ملخص زيارات المنطقة الصناعية الثانية (${todayStr})`,
+        `المندوب: ${state.rep || el("repName").value || "-"} | القطاع: ${state.zone}`,
+        `الإجمالي: ${list.length}`,
+        ...list.slice(0, 15).map((v, i) => `${i + 1}. ${v.company} (${v.status})`)
+      ];
+      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");
+    });
+
+    window.addEventListener("online", () => { updateNetPill(); syncPending(); });
+    window.addEventListener("offline", updateNetPill);
+
+    el("repName").value = state.rep;
+    initMap();
+    setZone(state.zone);
+    updateNetPill();
+    renderVisits();
+    captureGPS(true);
+  </script>
+</body>
+</html>
