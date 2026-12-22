@@ -111,6 +111,7 @@
       cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
     }
     .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-primary { width: 100%; padding: 14px; font-size: 15px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #0b1120; }
     .btn-secondary { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
     .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 6px 10px; font-size: 11px; }
@@ -284,6 +285,7 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
+    // ضع هنا رابط Web App (/exec) الأخير من Apps Script
     const WEBHOOK_URL = "https://script.google.com/macros/s/AKfycby18FMQB6tnnQ94xEmEznGHiGfGakjTnbX-4g82ZcrZ-B6JjVUliWy3pkZLz9Knw70AGQ/exec";
 
     const STORAGE_KEYS = {
@@ -326,7 +328,7 @@
       t.textContent = msg;
       t.className = `toast show ${type}`;
       clearTimeout(showToast._timer);
-      showToast._timer = setTimeout(() => { t.className = "toast"; }, 3000);
+      showToast._timer = setTimeout(() => { t.className = "toast"; }, 3500);
     }
 
     function saveState() {
@@ -383,7 +385,7 @@
       );
     }
 
-    function compressImage(file, maxWidth = 1024, quality = 0.72) {
+    function compressImage(file, maxWidth = 900, quality = 0.65) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = (ev) => {
@@ -406,15 +408,23 @@
 
     async function sendToSheet(visit) {
       try {
-        await fetch(WEBHOOK_URL, {
+        const res = await fetch(WEBHOOK_URL, {
           method: "POST",
-          mode: "no-cors",
+          redirect: "follow",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify(visit)
         });
-        return true;
-      } catch {
-        return false;
+        if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
+        const text = await res.text();
+        try {
+          const json = JSON.parse(text);
+          if (json && json.ok === false) return { ok: false, reason: json.error || "Apps Script error" };
+        } catch {
+          // لو رجع نص غير JSON بعد 200 نعتبره وصل
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, reason: err?.message || "Network/CORS error" };
       }
     }
 
@@ -424,11 +434,12 @@
       if (!navigator.onLine) { showToast("لا يوجد اتصال إنترنت حالياً", "err"); return; }
       let sent = 0;
       for (const v of pending) {
-        if (await sendToSheet(v)) { v.synced = true; sent++; }
+        const r = await sendToSheet(v);
+        if (r.ok) { v.synced = true; v.photoBase64 = ""; sent++; }
       }
       saveState();
       renderVisits();
-      showToast(`تمت مزامنة ${sent} زيارة`);
+      showToast(sent ? `تمت مزامنة ${sent} زيارة` : "تعذرت المزامنة — راجع رابط /exec", sent ? "ok" : "err");
     }
 
     function renderVisits() {
@@ -453,7 +464,7 @@
     }
 
     function escapeHtml(s = "") {
-      return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+      return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "'" }[m]));
     }
 
     function updateNetPill() {
@@ -477,7 +488,7 @@
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        const compressed = await compressImage(file, 1024, 0.72);
+        const compressed = await compressImage(file, 900, 0.65);
         state.photoBase64 = compressed.dataUrl;
         el("photoPreview").src = compressed.dataUrl;
         el("photoPreview").style.display = "block";
@@ -493,6 +504,10 @@
 
     el("visitForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const submitBtn = el("submitBtn");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "جاري الإرسال...";
+
       const repName = el("repName").value.trim();
       state.rep = repName;
       const visit = {
@@ -513,14 +528,20 @@
         synced: false
       };
 
-      const ok = await sendToSheet(visit);
-      visit.synced = ok;
-      showToast(ok ? "تم إرسال الزيارة إلى شيت جوجل" : "حُفظت محلياً — ستُرسل عند عودة النت", ok ? "ok" : "err");
+      const res = await sendToSheet(visit);
+      visit.synced = res.ok;
+      showToast(
+        res.ok ? "تم إرسال الزيارة إلى شيت جوجل" : `حُفظت محلياً (${res.reason || "فشل الإرسال"})`,
+        res.ok ? "ok" : "err"
+      );
 
-      state.visits.unshift({ ...visit, photoBase64: ok ? "" : visit.photoBase64 });
+      state.visits.unshift({ ...visit, photoBase64: res.ok ? "" : visit.photoBase64 });
       saveState();
       renderVisits();
-      el("resetBtn").click();
+      if (res.ok) el("resetBtn").click();
+
+      submitBtn.disabled = false;
+      submitBtn.textContent = "حفظ وإرسال إلى شيت جوجل";
     });
 
     el("csvBtn").addEventListener("click", () => {
@@ -534,26 +555,4 @@
     });
 
     el("waBtn").addEventListener("click", () => {
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const list = state.visits.filter((v) => (v.createdAt || "").startsWith(todayStr));
-      const lines = [
-        `ملخص زيارات المنطقة الصناعية الثانية (${todayStr})`,
-        `المندوب: ${state.rep || el("repName").value || "-"} | القطاع: ${state.zone}`,
-        `الإجمالي: ${list.length}`,
-        ...list.slice(0, 15).map((v, i) => `${i + 1}. ${v.company} (${v.status})`)
-      ];
-      window.open(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");
-    });
-
-    window.addEventListener("online", () => { updateNetPill(); syncPending(); });
-    window.addEventListener("offline", updateNetPill);
-
-    el("repName").value = state.rep;
-    initMap();
-    setZone(state.zone);
-    updateNetPill();
-    renderVisits();
-    captureGPS(true);
-  </script>
-</body>
-</html>
+      const todayStr = new Date().
